@@ -191,7 +191,7 @@ export function authErrorMsg(e) {
   if (m.includes('already registered') || m.includes('already been registered')) return 'Esse e-mail já tem conta. Use "Entrar".';
   if (m.includes('password') && m.includes('characters')) return 'A senha precisa ter pelo menos 6 caracteres.';
   if (m.includes('rate limit') || m.includes('too many')) return 'Muitas tentativas. Espere alguns minutos.';
-  if (m.includes('failed to fetch') || m.includes('network')) return 'Sem conexão com o servidor. Confira a internet.';
+  if (m.includes('failed to fetch') || m.includes('load failed') || m.includes('network') || m.includes('fetch')) return 'Não consegui falar com o servidor. Confira a internet e tente de novo em 1 minuto (se o app ficou dias sem uso, o servidor pode estar acordando).';
   return e?.message || 'Algo deu errado.';
 }
 
