@@ -173,6 +173,19 @@ export async function resetPassword(email) {
   const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname });
   if (error) throw error;
 }
+/** Entra com o endereço que o link de e-mail abriu (mesmo que tenha caído numa página de erro). */
+export async function sessionFromLink(link) {
+  const txt = String(link || '').trim();
+  const part = txt.includes('#') ? txt.slice(txt.indexOf('#') + 1) : txt.includes('?') ? txt.slice(txt.indexOf('?') + 1) : txt;
+  const q = new URLSearchParams(part);
+  if (q.get('error_description')) throw new Error('link_expirado');
+  const access_token = q.get('access_token'), refresh_token = q.get('refresh_token');
+  if (!access_token || !refresh_token) throw new Error('link_invalido');
+  const { data, error } = await sb.auth.setSession({ access_token, refresh_token });
+  if (error) throw error;
+  state.user = data.user;
+  return data.user;
+}
 export async function updatePassword(password) {
   const { error } = await sb.auth.updateUser({ password });
   if (error) throw error;
@@ -191,6 +204,8 @@ export function authErrorMsg(e) {
   if (m.includes('already registered') || m.includes('already been registered')) return 'Esse e-mail já tem conta. Use "Entrar".';
   if (m.includes('password') && m.includes('characters')) return 'A senha precisa ter pelo menos 6 caracteres.';
   if (m.includes('rate limit') || m.includes('too many')) return 'Muitas tentativas. Espere alguns minutos.';
+  if (m.includes('link_expirado') || m.includes('expired') || m.includes('invalid jwt')) return 'Esse link já foi usado ou venceu. Peça um novo e cole o endereço logo depois de abrir.';
+  if (m.includes('link_invalido')) return 'Não encontrei o código no endereço. Copie o endereço inteiro da página que abriu (ele é bem comprido).';
   if (m.includes('failed to fetch') || m.includes('load failed') || m.includes('network') || m.includes('fetch')) return 'Não consegui falar com o servidor. Confira a internet e tente de novo em 1 minuto (se o app ficou dias sem uso, o servidor pode estar acordando).';
   return e?.message || 'Algo deu errado.';
 }
