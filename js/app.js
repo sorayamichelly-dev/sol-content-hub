@@ -1,6 +1,6 @@
 import {
   state, sb, save, flush, add, find, remove, exportJSON, importJSON, uid, getApiKey, setApiKey,
-  currentUser, loadUserData, signIn, signUp, signOut, resetPassword, updatePassword, authErrorMsg,
+  currentUser, loadUserData, signIn, signUp, signOut, resetPassword, updatePassword, authErrorMsg, sessionFromLink,
   listConvites, addConvite, removeConvite, legacyLocalData, importLegacy, dropLegacy, seedPortfolio,
 } from './db.js';
 import * as AI from './ai.js';
@@ -1089,8 +1089,25 @@ function renderAuth(mode = 'entrar', msg = '', kind = '') {
       <div class="auth-msg ${kind}" role="alert">${esc(msg)}</div>
       ${mode === 'entrar' ? '<button type="button" class="linkbtn" data-m="esqueci">Esqueci minha senha</button>' : ''}
       ${isReset ? '<button type="button" class="linkbtn" data-m="entrar">Voltar para entrar</button>' : ''}
-    </form></div>`;
+    </form>
+    ${isReset ? `<div class="auth-card" style="margin-top:16px">
+      <p style="margin:0 0 10px"><b>2º passo:</b> abra o e-mail e toque no link. Se cair numa <b>página de erro</b> (localhost), toque na barra de endereço, <b>copie o endereço inteiro</b> e cole aqui:</p>
+      <textarea class="input" id="linkTxt" rows="3" placeholder="Cole aqui o endereço da página que abriu"></textarea>
+      <button type="button" class="btn sun block" id="linkBtn" style="margin-top:10px">Continuar e criar nova senha</button>
+      <div class="auth-msg" id="linkMsg" role="alert"></div>
+    </div>` : ''}</div>`;
   root.querySelectorAll('[data-m]').forEach((b) => (b.onclick = () => renderAuth(b.dataset.m)));
+  const lb = root.querySelector('#linkBtn');
+  if (lb) lb.onclick = async () => {
+    const out = root.querySelector('#linkMsg');
+    lb.disabled = true;
+    try {
+      await sessionFromLink(root.querySelector('#linkTxt').value);
+      await boot();
+      setTimeout(() => askNewPassword(true), 500);
+    } catch (err) { out.className = 'auth-msg err'; out.textContent = authErrorMsg(err); }
+    finally { lb.disabled = false; }
+  };
   root.querySelector('#authForm').onsubmit = async (e) => {
     e.preventDefault();
     const f = e.target;
@@ -1105,7 +1122,7 @@ function renderAuth(mode = 'entrar', msg = '', kind = '') {
         const r = await signUp(email, senha, nome);
         if (r.needsConfirm) renderAuth('entrar', 'Conta criada! Abra o e-mail de confirmação que enviamos e depois entre aqui.', 'ok');
         else { state.user = r.user; await boot({ nome }); }
-      } else { await resetPassword(email); out.className = 'auth-msg ok'; out.textContent = 'Se o e-mail tiver conta, você vai receber um link para criar uma nova senha.'; }
+      } else { await resetPassword(email); out.className = 'auth-msg ok'; out.textContent = 'Pronto! Se o e-mail tiver conta, o link chega em instantes. Siga o 2º passo abaixo.'; }
     } catch (err) {
       out.className = 'auth-msg err'; out.textContent = authErrorMsg(err);
     } finally { btn.disabled = false; }
