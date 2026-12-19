@@ -1,5 +1,5 @@
 // Service worker: deixa o app abrir mesmo sem internet.
-const CACHE = 'sol-hub-v10';
+const CACHE = 'sol-hub-v11';
 const SHELL = [
   './',
   './index.html',
@@ -8,6 +8,7 @@ const SHELL = [
   './js/db.js',
   './js/ai.js',
   './js/ui.js',
+  './js/pdf.js',
   './manifest.webmanifest',
   './icons/icon-192.png',
   './icons/icon-512.png',

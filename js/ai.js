@@ -1,5 +1,6 @@
 // Integração com o Claude (API da Anthropic), chamada direto do navegador com a chave salva no aparelho.
-import { state, getApiKey } from './db.js';
+import { state, getApiKey, pdfBase64 } from './db.js';
+import { temTexto } from './pdf.js';
 
 const SDK_URL = 'https://cdn.jsdelivr.net/npm/@anthropic-ai/sdk@1.3.0/+esm';
 let AnthropicCls;
@@ -80,15 +81,23 @@ export function friendlyError(e) {
 
 // ---------- Pedidos prontos ----------
 
-export function buildBriefing({ marca, texto, imagens }) {
+/** Texto dos PDFs de briefing que foram lidos, para entrar no pedido. */
+function pdfSection(pdfs = []) {
+  return pdfs.filter(temTexto).map((p) => `\nBriefing em PDF ("${p.nome}", ${p.paginas} página${p.paginas > 1 ? 's' : ''}${p.cortado ? ', lido só em parte' : ''}):\n\"\"\"\n${p.texto}\n\"\"\"`).join('\n');
+}
+const semTexto = (pdfs = []) => pdfs.filter((p) => p && !temTexto(p));
+
+export function buildBriefing({ marca, texto, imagens, pdfs = [] }) {
+  pdfs = pdfs.filter(Boolean);
   const content = [
     ...imageBlocks(imagens),
     {
       type: 'text',
       text: `Marca: ${marca || 'não informada'}
 
-Briefing (texto colado e/ou imagens acima):
-${texto || '(só imagens)'}
+Briefing (texto colado, imagens e/ou PDF):
+${texto || (pdfs.length ? '(ver PDF)' : '(só imagens)')}
+${pdfSection(pdfs)}
 
 Analise esse briefing para eu gravar sem erro. Use exatamente estas seções:
 ## Resumo em 3 linhas
@@ -105,10 +114,12 @@ Analise esse briefing para eu gravar sem erro. Use exatamente estas seções:
 (lista de itens para marcar)`,
     },
   ];
-  return { content, imagens };
+  return { content, imagens, pdfs: semTexto(pdfs) };
 }
 
-export function buildRoteiro({ marca, briefing, ideia, formato, duracao, extra, anteriores = [], ajuste, base }) {
+export function buildRoteiro({ marca, briefing, ideia, formato, duracao, extra, anteriores = [], ajuste, base, pdfs = [] }) {
+  pdfs = ajuste ? [] : pdfs.filter(Boolean);
+  const pdfTxt = pdfSection(pdfs);
   let pedido;
   if (ajuste && base) {
     pedido = `Aqui está o roteiro atual:
@@ -125,7 +136,7 @@ Duração alvo: ${duracao || '30 a 45 segundos'}
 ${marca ? `Marca: ${marca}` : 'Conteúdo orgânico (sem marca)'}
 ${ideia ? `Ideia de partida: ${ideia}` : ''}
 ${extra ? `Observações: ${extra}` : ''}
-${briefing ? `\nBriefing / análise do briefing:\n"""\n${briefing}\n"""` : ''}
+${briefing ? `\nBriefing / análise do briefing:\n"""\n${briefing}\n"""` : ''}${pdfTxt}
 ${anteriores.length ? `\nJá gerei estes roteiros antes e NÃO gostei. Faça uma abordagem criativa claramente diferente (outro ângulo, outra estrutura, outros ganchos):\n${anteriores.map((a, i) => `--- versão ${i + 1} (trecho) ---\n${a.slice(0, 700)}`).join('\n')}` : ''}
 
 Use exatamente estas seções:
@@ -138,9 +149,9 @@ Lista do que filmar, incluindo cenas de apoio (b-roll).
 ## Chamada para ação
 ## Legenda do post
 Com 3 a 5 hashtags.
-${briefing ? '## Conferência do briefing\nLista curta confirmando que cada item obrigatório do briefing aparece no roteiro.' : ''}`;
+${briefing || pdfs.length ? '## Conferência do briefing\nLista curta confirmando que cada item obrigatório do briefing aparece no roteiro.' : ''}`;
   }
-  return { content: [{ type: 'text', text: pedido }], imagens: [] };
+  return { content: [{ type: 'text', text: pedido }], imagens: [], pdfs: semTexto(pdfs) };
 }
 
 export function buildAbordagem({ marca, notas, imagens, anteriores = [], ajuste, base }) {
@@ -204,14 +215,21 @@ export function buildAjuste({ base, ajuste, oque = 'o texto' }) {
 // ---------- Dois modos: chave da API (automático) ou "meu Claude" (copiar e colar, sem custo) ----------
 export const hasKey = () => !!getApiKey().trim();
 
-export function runJob(job, opts) {
-  return run({ content: job.content, ...opts });
+export async function runJob(job, opts) {
+  // PDF escaneado (sem texto): manda o próprio arquivo para a IA ler.
+  const docs = [];
+  for (const p of job.pdfs || []) {
+    docs.push({ type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: await pdfBase64(p.path) }, title: p.nome });
+  }
+  return run({ content: [...docs, ...job.content], ...opts });
 }
 
 /** Texto completo para colar no Claude (site ou app), com as mesmas instruções que o app usaria. */
 export function promptText(job) {
   const corpo = job.content.filter((b) => b.type === 'text').map((b) => b.text).join('\n\n');
   const n = job.imagens?.length || 0;
-  const aviso = n ? `\n\n(Vou anexar ${n === 1 ? '1 imagem' : n + ' imagens'} junto com esta mensagem: ${n === 1 ? 'é o print' : 'são os prints'} do material.)` : '';
+  const np = job.pdfs?.length || 0;
+  const aviso = (n ? `\n\n(Vou anexar ${n === 1 ? '1 imagem' : n + ' imagens'} junto com esta mensagem: ${n === 1 ? 'é o print' : 'são os prints'} do material.)` : '')
+    + (np ? `\n\n(Vou anexar ${np === 1 ? 'o PDF do briefing' : np + ' PDFs de briefing'} junto com esta mensagem. Leia o PDF com atenção.)` : '');
   return `${BASE}${sobreMim()}\n\n---\n\n${corpo}${aviso}\n\nResponda só com o conteúdo pedido, em Markdown, sem comentários antes ou depois.`;
 }
