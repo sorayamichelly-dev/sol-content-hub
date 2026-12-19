@@ -100,10 +100,12 @@ function allEntries() {
   for (const m of state.marcas) {
     if (m.status === 'cancelada') continue;
     for (const en of m.entregas || []) {
-      if (en.prazo) out.push({ data: en.prazo, tipo: 'prazo', titulo: `Entrega: ${en.descricao || 'material'}`, sub: m.nome, feito: en.feito, open: () => go(`marca/${m.id}/entregas`) });
+      if (en.prazo) out.push({ data: en.prazo, tipo: 'prazo', titulo: `Entrega: ${en.descricao || 'material'}`, sub: m.nome, feito: en.feito, open: () => go(`marca/${m.id}/entregas`),
+        acao: en.feito ? null : { label: '✓ Entregue', fn: () => marcarEntregue(m, en, true) } });
     }
     if (m.tipo === 'pago' && m.dataRecebimento) {
-      out.push({ data: m.dataRecebimento, tipo: 'pag', titulo: `Receber ${money(m.valor) || 'pagamento'}`, sub: m.nome, feito: m.recebido, open: () => go(`marca/${m.id}`) });
+      out.push({ data: m.dataRecebimento, tipo: 'pag', titulo: `Receber ${(!state.settings.ocultarValores && money(m.valor)) || 'pagamento'}`, sub: m.nome, feito: m.recebido, open: () => go(`marca/${m.id}`),
+        acao: m.recebido ? null : { label: '💸 Recebido', fn: () => marcarRecebido(m, true) } });
     }
     if (m.envio?.temEnvio && m.envio.previsao) {
       out.push({ data: m.envio.previsao, tipo: 'envio', titulo: 'Chegada do produto', sub: [m.nome, m.envio.rastreio].filter(Boolean).join(' · '), feito: m.envio.recebido, open: () => go(`marca/${m.id}`) });
@@ -123,10 +125,15 @@ function entryItem(e, showDate = true) {
     <div class="body"><div class="title" style="${e.feito ? 'text-decoration:line-through;opacity:.6' : ''}">${esc(e.titulo)}</div>
       <div class="sub">${esc(e.sub || '')}</div></div>
     <div class="end">${showDate ? `<div class="${late ? 'badge b-bad pulse' : 'muted'}">${esc(relDay(e.data))}</div>` : ''}${e.hora ? `<div class="muted">${esc(e.hora)}</div>` : ''}</div>
+    ${e.acao ? `<button class="btn sm entry-act ${e.tipo === 'pag' ? 'btn-recebido' : 'primary'}" data-act>${esc(e.acao.label)}</button>` : ''}
   </div>`;
 }
 function wireEntries(container, list) {
-  container.querySelectorAll('[data-entry]').forEach((el, i) => (el.onclick = list[i].open));
+  container.querySelectorAll('[data-entry]').forEach((el, i) => {
+    el.onclick = list[i].open;
+    const b = el.querySelector('[data-act]');
+    if (b) b.onclick = (ev) => { ev.stopPropagation(); list[i].acao.fn(); viewAgenda(); };
+  });
 }
 
 const FRASES = [
@@ -228,7 +235,8 @@ function viewAgenda() {
     ${heroHTML(pend)}
     <div class="stats">
       <div class="stat"><span class="e">📦</span><div class="v" data-count="${entregas7}">0</div><div class="l">entregas em 7 dias</div></div>
-      <div class="stat"><span class="e">💸</span><div class="v money" data-count="${aReceber}" data-money="1">R$ 0</div><div class="l">a receber</div></div>
+      <div class="stat"><span class="e">💸</span>${state.settings.ocultarValores ? '<div class="v money">R$ •••</div>' : `<div class="v money" data-count="${aReceber}" data-money="1">R$ 0</div>`}<div class="l">a receber</div>
+        <button class="eye" id="eyeBtn" aria-label="${state.settings.ocultarValores ? 'Mostrar valores' : 'Ocultar valores'}" title="${state.settings.ocultarValores ? 'Mostrar valores' : 'Ocultar valores'}">${state.settings.ocultarValores ? '🙈' : '👁️'}</button></div>
       <div class="stat"><span class="e">🏷️</span><div class="v" data-count="${ativas}">0</div><div class="l">marcas ativas</div></div>
       <div class="stat"><span class="e">💡</span><div class="v" data-count="${state.ideias.filter((i) => i.status !== 'postada').length}">0</div><div class="l">ideias no banco</div></div>
     </div>
@@ -254,6 +262,7 @@ function viewAgenda() {
 
   wireInstall();
   wireHero();
+  $view.querySelector('#eyeBtn').onclick = () => { state.settings.ocultarValores = !state.settings.ocultarValores; save('settings'); toast(state.settings.ocultarValores ? 'Valores ocultos na página inicial' : 'Valores visíveis'); viewAgenda(); };
   $view.querySelectorAll('[data-count]').forEach((el) => countUp(el, Number(el.dataset.count), el.dataset.money ? (v) => money(v) || 'R$ 0' : undefined));
   if (atrasados.length) wireEntries($view.querySelector('#lAtr'), atrasados);
   wireEntries($view.querySelector('#lDia'), doDia);
@@ -382,7 +391,9 @@ function tabParceria(m, body) {
           <label class="field"><span>Quando vou receber</span><input class="input" type="date" data-k="dataRecebimento"></label>
         </div>
         <label class="field"><span>Forma de pagamento</span><input class="input" data-k="formaPagamento" placeholder="Pix, nota fiscal, pela plataforma..."></label>
-        <label class="check"><input type="checkbox" data-k="recebido"><span class="lbl">Já recebi</span></label>` : ''}
+        ${m.recebido
+          ? `<div class="recebido-ok"><span>✓ Recebido${m.recebidoEm ? ` em ${fmtDate(m.recebidoEm)}` : ''}${m.valor ? ` · ${money(m.valor)}` : ''}</span><button class="btn sm ghost" id="desRec">Desfazer</button></div>`
+          : `<button class="btn block btn-recebido" id="btnRec">💸 RECEBIDO</button>`}` : ''}
       ${m.tipo === 'permuta' ? `
         <label class="field"><span>O que vou receber em troca</span><textarea class="input" rows="3" data-k="permutaItens"></textarea></label>
         <label class="field"><span>Valor estimado dos produtos (R$)</span><input class="input" type="number" inputmode="decimal" step="0.01" data-k="permutaValor"></label>` : ''}
@@ -436,47 +447,117 @@ function tabParceria(m, body) {
     if (k === 'nome') $title.textContent = m.nome;
     if (k === 'envio.rastreio') renderRastreio();
     if (k === 'status') viewMarca(m.id, 'parceria');
-    if ((k === 'recebido' && m.recebido) || (k === 'envio.recebido' && m.envio.recebido)) { confetti(60); toast(k === 'recebido' ? 'Dinheiro na conta! 💸' : 'Produto chegou! 📦'); }
+    if (k === 'envio.recebido' && m.envio.recebido) { confetti(60); toast('Produto chegou! 📦'); }
   });
   renderRastreio();
+  const br = body.querySelector('#btnRec'), dr = body.querySelector('#desRec');
+  if (br) br.onclick = () => { marcarRecebido(m, true); viewMarca(m.id, 'parceria'); };
+  if (dr) dr.onclick = () => { marcarRecebido(m, false); viewMarca(m.id, 'parceria'); };
   body.querySelector('#toPort').onclick = () => addToPortfolio(m.nome);
   body.querySelector('#delM').onclick = async () => {
     if (await confirmBox(`Excluir ${m.nome} e tudo que está na pasta?`)) { deletePdf(m.briefing?.pdf?.path); remove('marcas', m.id); go('marcas'); }
   };
 }
 
+// Status da marca acompanha entregas e pagamento.
+function atualizarStatusMarca(m) {
+  if (m.status === 'cancelada') return;
+  const ents = m.entregas || [];
+  const tudoEntregue = ents.length > 0 && ents.every((x) => x.feito);
+  const pago = m.tipo !== 'pago' || !!m.recebido;
+  const antes = m.status;
+  if (tudoEntregue && pago) m.status = 'concluída';
+  else if (tudoEntregue) m.status = 'entregue';
+  else if (['entregue', 'concluída'].includes(m.status)) m.status = 'em produção';
+  if (m.status !== antes) toast(m.status === 'concluída' ? `${m.nome}: parceria concluída 🎉` : m.status === 'entregue' ? `${m.nome}: tudo entregue, falta receber` : `${m.nome} voltou para "em produção"`);
+}
+
+function marcarEntregue(m, e, feito = true) {
+  e.feito = feito;
+  e.entregueEm = feito ? (e.entregueEm || todayISO()) : '';
+  if (feito) { confetti(50); toast('Entregue ✨'); }
+  atualizarStatusMarca(m);
+  save('marcas');
+}
+
+function marcarRecebido(m, recebido = true) {
+  m.recebido = recebido;
+  m.recebidoEm = recebido ? (m.recebidoEm || todayISO()) : '';
+  if (recebido) { confetti(60); toast('Dinheiro na conta! 💸'); }
+  atualizarStatusMarca(m);
+  save('marcas');
+}
+
+// Pega a seção "Legenda do post" do roteiro mais recente da marca.
+function legendaDoRoteiro(m) {
+  const rs = state.roteiros.filter((r) => r.marcaId === m.id && r.versoes?.length);
+  for (const r of rs) {
+    const t = r.versoes[r.atual ?? r.versoes.length - 1].texto || '';
+    const mm = t.match(/##\s*Legenda do post\s*\n([\s\S]*?)(?=\n##\s|$)/i);
+    if (mm && mm[1].trim()) return mm[1].trim();
+  }
+  return '';
+}
+
 function tabEntregas(m, body) {
   const list = [...m.entregas].sort((a, b) => (a.feito - b.feito) || (a.prazo || '9').localeCompare(b.prazo || '9'));
+  const temLegendaRoteiro = !!legendaDoRoteiro(m);
   body.innerHTML = `
-    <p class="muted small">Cada entrega com prazo aparece na agenda.</p>
-    <div class="list">${list.length ? list.map((e) => `
-      <div class="item"><input type="checkbox" data-done="${e.id}" ${e.feito ? 'checked' : ''} style="width:22px;height:22px;accent-color:var(--brand)" aria-label="Marcar como entregue">
-        <div class="body" data-edit="${e.id}"><div class="title" style="${e.feito ? 'text-decoration:line-through;opacity:.6' : ''}">${esc(e.descricao)}</div>
-          <div class="sub">${e.prazo ? `prazo ${fmtDate(e.prazo)} (${relDay(e.prazo)})` : 'sem prazo'}${e.link ? ' · link salvo' : ''}</div></div>
-        ${!e.feito && e.prazo && daysFrom(e.prazo) < 0 ? '<span class="badge b-bad">atrasada</span>' : ''}</div>`).join('')
+    <p class="muted small">Cada entrega com prazo aparece na agenda. Depois de postar, cole a legenda e o link e toque em <b>Entregue</b>.</p>
+    <div class="list">${list.length ? list.map((e) => {
+      const link = e.linkPost ?? e.link ?? '';
+      const late = !e.feito && e.prazo && daysFrom(e.prazo) < 0;
+      return `
+      <div class="card entrega ${e.feito ? 'feita' : ''}" data-ent="${e.id}">
+        <div class="row" style="flex-wrap:nowrap;align-items:flex-start">
+          <div style="flex:1;min-width:0">
+            <div class="title" style="font-weight:700;font-size:17px">${esc(e.descricao)}</div>
+            <div class="small muted">${e.prazo ? `prazo ${fmtDate(e.prazo)} (${relDay(e.prazo)})` : 'sem prazo'}${late ? ' · <span class="badge b-bad">atrasada</span>' : ''}</div>
+          </div>
+          <button class="iconbtn" data-edit aria-label="Editar entrega">✎</button>
+        </div>
+        <label class="field" style="margin-top:12px"><span>Legenda do post</span>
+          <textarea class="input" rows="3" data-f="legenda" placeholder="Cole aqui a legenda que você postou">${esc(e.legenda || '')}</textarea></label>
+        <div class="row" style="margin:-6px 0 12px">
+          ${temLegendaRoteiro ? '<button class="btn sm" data-legrot>✨ Usar a do roteiro</button>' : ''}
+          <button class="btn sm" data-cpleg ${e.legenda ? '' : 'hidden'}>Copiar legenda</button>
+        </div>
+        <label class="field"><span>Link da postagem</span>
+          <div class="row" style="flex-wrap:nowrap"><input class="input" type="url" inputmode="url" data-f="linkPost" value="${esc(link)}" placeholder="https://www.instagram.com/reel/...">
+          <a class="btn sm" data-open target="_blank" rel="noopener" href="${esc(link)}" ${link ? '' : 'hidden'}>Abrir</a></div></label>
+        ${e.feito
+          ? `<div class="entregue-ok"><span>✓ Entregue${e.entregueEm ? ` em ${fmtDate(e.entregueEm)}` : ''}</span><button class="btn sm ghost" data-undo>Desfazer</button></div>`
+          : `<button class="btn primary block btn-entregue" data-done>✓ ENTREGUE</button>`}
+      </div>`;
+    }).join('')
       : emptyBox('🗓️', 'Nenhuma entrega cadastrada. Ex.: "1 Reels de 30s", "3 stories", "6 fotos".')}</div>
-    <button class="btn primary" id="addE" style="margin-top:12px">+ Entrega</button>`;
+    <button class="btn primary" id="addE" style="margin-top:14px">+ Entrega</button>`;
   const edit = (e) => formModal({
     title: e ? 'Editar entrega' : 'Nova entrega',
     data: e || {},
     fields: [
       { k: 'descricao', label: 'O que entregar', required: true, placeholder: 'Ex.: 1 Reels de 30s + 3 stories' },
-      { k: 'prazo', label: 'Prazo de entrega do material', type: 'date' },
-      { k: 'link', label: 'Link do material entregue', type: 'url' },
-      ...(e ? [{ k: 'feito', label: 'Entregue', type: 'checkbox' }] : []),
+      { k: 'prazo', label: 'Prazo de entrega', type: 'date' },
     ],
-    onSubmit: (d) => { if (e) Object.assign(e, d); else m.entregas.push({ id: uid(), feito: false, ...d }); save('marcas'); viewMarca(m.id, 'entregas'); },
-    onDelete: e ? () => { m.entregas = m.entregas.filter((x) => x !== e); save('marcas'); viewMarca(m.id, 'entregas'); } : null,
+    onSubmit: (d) => { if (e) Object.assign(e, d); else m.entregas.push({ id: uid(), feito: false, ...d }); atualizarStatusMarca(m); save('marcas'); viewMarca(m.id, 'entregas'); },
+    onDelete: e ? () => { m.entregas = m.entregas.filter((x) => x !== e); atualizarStatusMarca(m); save('marcas'); viewMarca(m.id, 'entregas'); } : null,
   });
   body.querySelector('#addE').onclick = () => edit(null);
-  body.querySelectorAll('[data-edit]').forEach((el) => (el.onclick = () => edit(m.entregas.find((x) => x.id === el.dataset.edit))));
-  body.querySelectorAll('[data-done]').forEach((el) => (el.onchange = () => {
-    const e = m.entregas.find((x) => x.id === el.dataset.done);
-    e.feito = el.checked;
-    if (e.feito) { confetti(50); toast('Entrega concluída ✨'); }
-    if (m.entregas.length && m.entregas.every((x) => x.feito) && ['aprovada', 'em produção'].includes(m.status)) { m.status = 'entregue'; toast('Tudo entregue! Status mudou para "entregue"'); }
-    save('marcas'); viewMarca(m.id, 'entregas');
-  }));
+  body.querySelectorAll('[data-ent]').forEach((card) => {
+    const e = m.entregas.find((x) => x.id === card.dataset.ent);
+    const q = (s) => card.querySelector(s);
+    q('[data-edit]').onclick = () => edit(e);
+    card.querySelectorAll('[data-f]').forEach((inp) => (inp.oninput = () => {
+      e[inp.dataset.f] = inp.value.trim();
+      if (inp.dataset.f === 'linkPost') { delete e.link; const a = q('[data-open]'); a.href = e.linkPost; a.hidden = !e.linkPost; }
+      if (inp.dataset.f === 'legenda') q('[data-cpleg]').hidden = !e.legenda;
+      save('marcas');
+    }));
+    if (q('[data-legrot]')) q('[data-legrot]').onclick = () => { e.legenda = legendaDoRoteiro(m); q('[data-f=legenda]').value = e.legenda; q('[data-cpleg]').hidden = false; save('marcas'); toast('Legenda do roteiro colocada'); };
+    q('[data-cpleg]').onclick = () => copy(e.legenda || '');
+    if (q('[data-done]')) q('[data-done]').onclick = () => { marcarEntregue(m, e, true); viewMarca(m.id, 'entregas'); };
+    if (q('[data-undo]')) q('[data-undo]').onclick = () => { marcarEntregue(m, e, false); viewMarca(m.id, 'entregas'); };
+  });
 }
 
 function tabBriefing(m, body) {
@@ -591,9 +672,12 @@ function editIdeia(i) {
       { k: 'marcaId', label: 'Marca (se for publi)', type: 'select', options: marcaOptions() },
       { k: 'data', label: 'Data para postar/gravar', type: 'date' },
       { k: 'status', label: 'Status', type: 'seg', options: STATUS_IDEIA },
+      { k: 'legenda', label: 'Legenda do post', type: 'textarea', rows: 3, placeholder: 'A legenda que você postou' },
+      { k: 'linkPost', label: 'Link da postagem', type: 'url', placeholder: 'https://www.instagram.com/reel/...' },
     ],
     onSubmit: (d) => {
       if (d.data && d.status === 'ideia') d.status = 'agendada';
+      if (d.linkPost && d.status !== 'postada') d.status = 'postada';
       if (i) Object.assign(i, d); else add('ideias', d);
       save('ideias'); route(); toast('Ideia salva');
     },
@@ -823,7 +907,12 @@ function viewVideo(id) {
 const getChecked = (v, k) => !!k.split('.').reduce((a, x) => a?.[x], v);
 
 // ---------- Portfólio ----------
+const linkDaMarca = (nome) => {
+  const m = state.marcas.find((x) => x.nome.toLowerCase() === String(nome).toLowerCase());
+  return (m?.entregas || []).map((e) => e.linkPost || e.link).find(Boolean) || '';
+};
 function addToPortfolio(nome, link = '') {
+  link ||= linkDaMarca(nome);
   if (!nome) return toast('Sem nome para adicionar');
   let it = state.portfolio.find((p) => p.marca.toLowerCase() === nome.toLowerCase());
   if (it) {
@@ -929,6 +1018,9 @@ function viewAjustes() {
       <form class="row" id="convForm" style="flex-wrap:nowrap"><input class="input" type="email" id="convEmail" placeholder="email@exemplo.com" required><button class="btn primary">Liberar</button></form>
       <div class="list" id="convList" style="margin-top:12px"><p class="muted small">Carregando…</p></div>
     </div>` : ''}
+
+    <div class="section-title"><h2><em>Privacidade</em></h2></div>
+    <div class="card"><label class="check" style="padding:0"><input type="checkbox" data-k="ocultarValores"><span class="lbl">Ocultar valores na página inicial (bom para mostrar a tela para alguém ou gravar)</span></label></div>
 
     <div class="section-title"><h2>A <em>IA</em></h2></div>
     <div class="card">
