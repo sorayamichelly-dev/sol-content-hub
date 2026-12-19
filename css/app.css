@@ -362,3 +362,13 @@ textarea.input{min-height:92px;resize:vertical;line-height:1.5}
 .pdf-card .sub{font-size:13px;color:var(--ink-2)}
 .pdf-ic{width:44px;height:52px;display:grid;place-items:center;font-size:24px;background:var(--berry-soft);border:2px solid var(--ink);border-radius:8px;flex-shrink:0}
 .pdf-drop{width:100%;height:auto;flex-direction:row;gap:10px;padding:14px;font-size:21px}
+/* Entregas */
+.entrega.feita{background:var(--mint-soft)}
+.btn-entregue{font-size:16px;letter-spacing:.04em;min-height:50px;margin-top:4px}
+.entregue-ok{display:flex;align-items:center;gap:10px;justify-content:space-between;padding:10px 14px;border:2.5px solid var(--ink);border-radius:999px;background:var(--mint);color:#fff;font-weight:700;margin-top:4px}
+.entregue-ok .btn{color:#fff}
+.recebido-ok{display:flex;align-items:center;gap:10px;justify-content:space-between;padding:10px 14px;border:2.5px solid var(--ink);border-radius:999px;background:var(--mint);color:#fff;font-weight:700}
+.recebido-ok .btn{color:#fff}
+.btn-recebido{background:var(--mint);color:#fff;font-size:16px;letter-spacing:.04em;min-height:50px}
+.entry-act{flex-shrink:0;font-size:12px;padding:5px 10px;min-height:32px}
+.eye{border:0;background:none;cursor:pointer;font-size:18px;padding:2px;position:absolute;right:8px;bottom:8px}
