@@ -1,5 +1,7 @@
 // Utilidades de interface.
 import { friendlyError, hasKey, runJob, promptText } from './ai.js';
+import { uploadPdf, pdfLink, deletePdf } from './db.js';
+import { lerPdf, temTexto } from './pdf.js';
 
 export const esc = (s) =>
   String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -326,6 +328,7 @@ export function aiPanel(container, { obj, title, emptyLabel = 'Gerar', onSave, b
     if (ps) ps.onclick = pasteAnswer;
     const dl = container.querySelector('[data-dlimg]');
     if (dl) dl.onclick = () => (copiado?.imagens || []).forEach((src, i) => { const a = document.createElement('a'); a.href = src; a.download = `print-${i + 1}.jpg`; a.click(); });
+    container.querySelectorAll('[data-dlpdf]').forEach((b) => (b.onclick = () => abrirPdf(copiado.pdfs[Number(b.dataset.dlpdf)])));
     const ab = container.querySelector('[data-adjbtn]');
     if (ab) ab.onclick = () => {
       const t = container.querySelector('[data-adj]').value.trim();
@@ -336,14 +339,18 @@ export function aiPanel(container, { obj, title, emptyLabel = 'Gerar', onSave, b
 
   const passosHTML = () => {
     const imgs = copiado?.imagens?.length || 0;
+    const pdfs = copiado?.pdfs || [];
+    const anexos = [imgs ? (imgs === 1 ? 'o print' : `os ${imgs} prints`) : '', pdfs.length ? (pdfs.length === 1 ? 'o PDF do briefing' : `os ${pdfs.length} PDFs`) : ''].filter(Boolean).join(' e ');
     return `<div class="callout small" style="margin-top:12px">
       <b>Modo grátis, com o seu Claude:</b>
       <ol style="margin:6px 0 0;padding-left:20px">
         <li>${copiado ? '✅ Pedido copiado.' : 'Toque em <b>Copiar pedido</b>.'}</li>
-        <li>Abra o Claude, cole numa conversa nova${imgs ? ` e <b>anexe ${imgs === 1 ? 'o print' : `os ${imgs} prints`}</b>` : ''} e envie.</li>
+        <li>Abra o Claude, cole numa conversa nova${anexos ? ` e <b>anexe ${anexos}</b>` : ''} e envie.</li>
         <li>Copie a resposta do Claude e toque em <b>Colar resposta</b>.</li>
       </ol>
       ${imgs ? `<button class="btn sm" data-dlimg style="margin-top:10px">⬇️ Baixar ${imgs === 1 ? 'o print' : 'os prints'}</button>` : ''}
+      ${pdfs.map((p, i) => `<button class="btn sm" data-dlpdf="${i}" style="margin-top:10px">📄 Abrir ${esc(p.nome)}</button>`).join(' ')}
+      ${pdfs.length ? '<p class="small" style="margin:8px 0 0">Esse PDF é de imagem (escaneado), então o app não conseguiu ler o texto. Por isso ele precisa ir anexado.</p>' : ''}
     </div>`;
   };
 
@@ -377,8 +384,8 @@ export function aiPanel(container, { obj, title, emptyLabel = 'Gerar', onSave, b
     const job = build({ mode, ajuste, base, anteriores: mode === 'novo' ? obj.versoes.map((v) => v.texto) : [] });
     if (!hasKey()) {
       await copy(promptText(job));
-      copiado = { mode, ajuste, imagens: job.imagens || [] };
-      toast(job.imagens?.length ? 'Pedido copiado. Lembre de anexar o print no Claude' : 'Pedido copiado. Agora cole no Claude');
+      copiado = { mode, ajuste, imagens: job.imagens || [], pdfs: job.pdfs || [] };
+      toast(job.pdfs?.length ? 'Pedido copiado. Lembre de anexar o PDF no Claude' : job.imagens?.length ? 'Pedido copiado. Lembre de anexar o print no Claude' : 'Pedido copiado. Agora cole no Claude');
       render();
       return;
     }
@@ -457,3 +464,83 @@ export const SUN_SVG = `<svg class="sun-svg" viewBox="0 0 150 150" aria-hidden="
   <path d="M60 80 q15 14 30 0" fill="none" stroke="#2A1A1E" stroke-width="5" stroke-linecap="round"/>
   <circle cx="62" cy="66" r="4.5" fill="#2A1A1E"/><circle cx="88" cy="66" r="4.5" fill="#2A1A1E"/>
 </svg>`;
+
+
+// ---------- Anexo de briefing em PDF ----------
+export async function abrirPdf(pdf) {
+  if (!pdf?.path) return;
+  const w = window.open('', '_blank');
+  try {
+    const url = await pdfLink(pdf.path);
+    if (w) w.location.href = url; else location.href = url;
+  } catch (e) {
+    if (w) w.close();
+    toast('Não consegui abrir o PDF. Confira a internet.');
+  }
+}
+
+/**
+ * Campo de PDF de briefing. holder[key] guarda {nome, path, tamanho, paginas, lidas, cortado, texto, enviadoEm}.
+ * onChange() é chamado depois de anexar, trocar ou remover.
+ */
+export function pdfField(container, holder, key, { onChange, titulo = 'Briefing em PDF' } = {}) {
+  let lendo = '';
+  const render = () => {
+    const p = holder[key];
+    container.innerHTML = lendo
+      ? `<div class="pdf-card"><span class="pdf-ic">📄</span><div class="body"><div class="title">${esc(lendo)}</div><div class="sub"><span class="thinking"><i></i><i></i><i></i></span></div></div></div>`
+      : p
+        ? `<div class="pdf-card"><span class="pdf-ic">📄</span>
+            <div class="body"><div class="title">${esc(p.nome)}</div>
+              <div class="sub">${p.paginas} página${p.paginas > 1 ? 's' : ''} · ${temTexto(p) ? `texto lido ✓${p.cortado ? ' (só o começo)' : ''}` : 'PDF de imagem: a IA lê o arquivo'}</div></div>
+            <div class="row" style="gap:6px"><button type="button" class="btn sm" data-pv>Abrir</button><button type="button" class="btn sm" data-pt>Trocar</button><button type="button" class="iconbtn" data-pr aria-label="Remover PDF">✕</button></div>
+          </div>`
+        : `<button type="button" class="drop pdf-drop" data-pa><span class="big">📎</span>Anexar ${esc(titulo.toLowerCase())}</button>`;
+    const q = (s) => container.querySelector(s);
+    if (q('[data-pa]')) q('[data-pa]').onclick = escolher;
+    if (q('[data-pt]')) q('[data-pt]').onclick = escolher;
+    if (q('[data-pv]')) q('[data-pv]').onclick = () => abrirPdf(holder[key]);
+    if (q('[data-pr]')) q('[data-pr]').onclick = async () => {
+      if (!(await confirmBox('Remover este PDF?', 'Remover'))) return;
+      const old = holder[key];
+      delete holder[key];
+      onChange && onChange();
+      render();
+      deletePdf(old?.path);
+    };
+  };
+  const escolher = () => {
+    const inp = document.createElement('input');
+    inp.type = 'file';
+    inp.accept = 'application/pdf,.pdf';
+    inp.onchange = async () => {
+      const f = inp.files[0];
+      if (!f) return;
+      if (!/pdf$/i.test(f.type) && !/\.pdf$/i.test(f.name)) return toast('Escolha um arquivo PDF');
+      if (f.size > 20 * 1024 * 1024) return toast('O PDF passa de 20 MB. Tente uma versão menor.');
+      lendo = `Lendo ${f.name}…`;
+      render();
+      try {
+        let info = { texto: '', paginas: 1, lidas: 0, cortado: false };
+        try { info = await lerPdf(f); } catch (e) { console.warn('leitura do pdf', e); }
+        lendo = `Guardando ${f.name}…`;
+        render();
+        const path = await uploadPdf(f);
+        const old = holder[key];
+        holder[key] = { nome: f.name, path, tamanho: f.size, paginas: info.paginas, lidas: info.lidas, cortado: info.cortado, texto: info.texto, enviadoEm: new Date().toISOString() };
+        lendo = '';
+        onChange && onChange();
+        render();
+        if (old?.path) deletePdf(old.path);
+        toast(temTexto(holder[key]) ? 'PDF anexado e lido ✨' : 'PDF anexado (é de imagem: a IA vai ler o arquivo)');
+      } catch (e) {
+        console.error(e);
+        lendo = '';
+        render();
+        toast(/size|large|413/i.test(e?.message || '') ? 'O PDF é grande demais (máx. 20 MB)' : 'Não consegui guardar o PDF. Confira a internet e tente de novo.');
+      }
+    };
+    inp.click();
+  };
+  render();
+}

@@ -355,3 +355,10 @@ textarea.input{min-height:92px;resize:vertical;line-height:1.5}
 .stat .e{font-size:17px}
 .cal-head h2{white-space:nowrap;font-size:clamp(19px,5.6vw,24px)}
 .fab{font-family:var(--body);font-weight:700;font-size:32px}
+/* Anexo de PDF */
+.pdf-card{display:flex;align-items:center;gap:12px;padding:12px 14px;background:var(--paper);border:2.5px solid var(--ink);border-radius:16px;box-shadow:var(--hard-sm);flex-wrap:wrap}
+.pdf-card .body{flex:1;min-width:140px}
+.pdf-card .title{font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pdf-card .sub{font-size:13px;color:var(--ink-2)}
+.pdf-ic{width:44px;height:52px;display:grid;place-items:center;font-size:24px;background:var(--berry-soft);border:2px solid var(--ink);border-radius:8px;flex-shrink:0}
+.pdf-drop{width:100%;height:auto;flex-direction:row;gap:10px;padding:14px;font-size:21px}

@@ -135,6 +135,7 @@ export async function flush() {
 }
 window.addEventListener('online', () => flush());
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flush(); });
+window.addEventListener('pagehide', () => flush());
 
 // ---------- Itens ----------
 export const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
@@ -208,6 +209,34 @@ export function authErrorMsg(e) {
   if (m.includes('link_invalido')) return 'Não encontrei o código no endereço. Copie o endereço inteiro da página que abriu (ele é bem comprido).';
   if (m.includes('failed to fetch') || m.includes('load failed') || m.includes('network') || m.includes('fetch')) return 'Não consegui falar com o servidor. Confira a internet e tente de novo em 1 minuto (se o app ficou dias sem uso, o servidor pode estar acordando).';
   return e?.message || 'Algo deu errado.';
+}
+
+// ---------- PDFs de briefing (Supabase Storage, pasta de cada pessoa) ----------
+const BUCKET = 'briefings';
+export async function uploadPdf(file) {
+  const path = `${state.user.id}/${uid()}.pdf`;
+  const { error } = await sb.storage.from(BUCKET).upload(path, file, { contentType: 'application/pdf', upsert: false });
+  if (error) throw error;
+  return path;
+}
+export async function pdfLink(path) {
+  const { data, error } = await sb.storage.from(BUCKET).createSignedUrl(path, 600);
+  if (error) throw error;
+  return data.signedUrl;
+}
+export async function pdfBase64(path) {
+  const { data, error } = await sb.storage.from(BUCKET).download(path);
+  if (error) throw error;
+  return await new Promise((res, rej) => {
+    const r = new FileReader();
+    r.onload = () => res(String(r.result).split(',')[1]);
+    r.onerror = () => rej(r.error);
+    r.readAsDataURL(data);
+  });
+}
+export async function deletePdf(path) {
+  if (!path) return;
+  try { await sb.storage.from(BUCKET).remove([path]); } catch (e) { console.warn('pdf', e); }
 }
 
 // ---------- Convites (administradora) ----------

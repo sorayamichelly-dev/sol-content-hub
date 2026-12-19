@@ -1,13 +1,13 @@
 import {
   state, sb, save, flush, add, find, remove, exportJSON, importJSON, uid, getApiKey, setApiKey,
   currentUser, loadUserData, signIn, signUp, signOut, resetPassword, updatePassword, authErrorMsg, sessionFromLink,
-  listConvites, addConvite, removeConvite, legacyLocalData, importLegacy, dropLegacy, seedPortfolio,
+  listConvites, addConvite, removeConvite, deletePdf, legacyLocalData, importLegacy, dropLegacy, seedPortfolio,
 } from './db.js';
 import * as AI from './ai.js';
 import {
   esc, md, toast, copy, modal, confirmBox, formModal, bindFields, wireSegs, aiPanel,
   thumbsHTML, wireThumbs, todayISO, toISO, parseISO, fmtDate, relDay, daysFrom, money,
-  confetti, countUp, revealNew, SUN_SVG,
+  confetti, countUp, revealNew, SUN_SVG, pdfField,
 } from './ui.js';
 
 const $view = document.getElementById('view');
@@ -441,7 +441,7 @@ function tabParceria(m, body) {
   renderRastreio();
   body.querySelector('#toPort').onclick = () => addToPortfolio(m.nome);
   body.querySelector('#delM').onclick = async () => {
-    if (await confirmBox(`Excluir ${m.nome} e tudo que está na pasta?`)) { remove('marcas', m.id); go('marcas'); }
+    if (await confirmBox(`Excluir ${m.nome} e tudo que está na pasta?`)) { deletePdf(m.briefing?.pdf?.path); remove('marcas', m.id); go('marcas'); }
   };
 }
 
@@ -484,7 +484,8 @@ function tabBriefing(m, body) {
   b.imagens ||= [];
   body.innerHTML = `
     <div class="card">
-      <label class="field"><span>Cole o briefing aqui</span><textarea class="input" rows="7" data-k="texto" placeholder="Cole o texto do briefing que a marca ou a plataforma mandou"></textarea></label>
+      <div class="field"><span>Briefing em PDF</span><div id="bPdf"></div></div>
+      <label class="field"><span>Ou cole o briefing aqui</span><textarea class="input" rows="6" data-k="texto" placeholder="Cole o texto do briefing que a marca ou a plataforma mandou"></textarea></label>
       <div class="field"><span>Ou adicione prints / fotos do briefing</span><div id="bImgs"></div></div>
     </div>
     <div class="section-title"><h2>A <em>análise</em></h2></div>
@@ -493,13 +494,14 @@ function tabBriefing(m, body) {
   bindFields(body, b, () => save('marcas'));
   const renderImgs = () => { body.querySelector('#bImgs').innerHTML = thumbsHTML(b.imagens); wireThumbs(body.querySelector('#bImgs'), b.imagens, () => { save('marcas'); renderImgs(); }); };
   renderImgs();
+  pdfField(body.querySelector('#bPdf'), b, 'pdf', { onChange: () => save('marcas'), titulo: 'Briefing em PDF' });
   aiPanel(body.querySelector('#bAi'), {
     obj: b, title: 'Análise do briefing', emptyLabel: 'Ler e analisar o briefing', onSave: () => save('marcas'),
-    canGenerate: () => (b.texto?.trim() || b.imagens.length ? true : 'Cole o briefing ou adicione um print'),
+    canGenerate: () => (b.texto?.trim() || b.imagens.length || b.pdf ? true : 'Anexe o PDF, cole o briefing ou adicione um print'),
     build: ({ mode, ajuste, base }) =>
       mode === 'ajuste'
         ? AI.buildAjuste({ base, ajuste, oque: 'a análise do briefing' })
-        : AI.buildBriefing({ marca: m.nome, texto: b.texto, imagens: b.imagens }),
+        : AI.buildBriefing({ marca: m.nome, texto: b.texto, imagens: b.imagens, pdfs: [b.pdf] }),
   });
   body.querySelector('#toRot').onclick = () => novoRoteiro({ marcaId: m.id, usarBriefing: true });
 }
@@ -508,7 +510,7 @@ function tabRoteirosMarca(m, body) {
   const list = state.roteiros.filter((r) => r.marcaId === m.id);
   body.innerHTML = `<div class="list">${list.length ? list.map(roteiroItem).join('') : emptyBox('🎬', 'Nenhum roteiro para essa marca ainda.')}</div>
     <button class="btn primary" id="nr" style="margin-top:12px">+ Novo roteiro</button>`;
-  body.querySelector('#nr').onclick = () => novoRoteiro({ marcaId: m.id, usarBriefing: !!m.briefing?.versoes?.length });
+  body.querySelector('#nr').onclick = () => novoRoteiro({ marcaId: m.id, usarBriefing: !!(m.briefing?.versoes?.length || m.briefing?.pdf || m.briefing?.texto?.trim()) });
 }
 
 function gmailQuery(m) {
@@ -609,7 +611,7 @@ function editIdeia(i) {
 // ---------- Roteiros ----------
 const roteiroItem = (r) => `<a class="item" href="#/roteiro/${r.id}"><div class="avatar">🎬</div>
   <div class="body"><div class="title">${esc(r.titulo || 'Roteiro sem título')}</div>
-    <div class="sub">${[marcaNome(r.marcaId) || 'orgânico', r.formato, r.versoes?.length ? `${r.versoes.length} versão(ões)` : 'não gerado'].filter(Boolean).map(esc).join(' · ')}</div></div></a>`;
+    <div class="sub">${[marcaNome(r.marcaId) || 'orgânico', r.formato, r.briefingPdf ? '📎 PDF' : '', r.versoes?.length ? `${r.versoes.length} versão(ões)` : 'não gerado'].filter(Boolean).map(esc).join(' · ')}</div></div></a>`;
 
 function viewRoteiros() {
   setTop('Roteiros');
@@ -646,24 +648,31 @@ function viewRoteiro(id) {
         <label class="field"><span>Observações</span><textarea class="input" rows="2" data-k="extra" placeholder="Ex.: gravar no banheiro, mostrar antes e depois, tom engraçado"></textarea></label>
         ${m ? (temAnalise
           ? `<label class="check"><input type="checkbox" data-k="usarBriefing"><span class="lbl">Usar a análise do briefing da ${esc(m.nome)}</span></label>`
-          : `<p class="small muted">A ${esc(m.nome)} ainda não tem briefing analisado. <a href="#/marca/${m.id}/briefing">Analisar briefing</a></p>`) : ''}
+          : m.briefing?.pdf || m.briefing?.texto?.trim()
+            ? `<label class="check"><input type="checkbox" data-k="usarBriefing"><span class="lbl">Usar o briefing da ${esc(m.nome)}${m.briefing?.pdf ? ` (${esc(m.briefing.pdf.nome)})` : ''}</span></label>`
+            : `<p class="small muted">A ${esc(m.nome)} ainda não tem briefing. Anexe o PDF abaixo ou na <a href="#/marca/${m.id}/briefing">pasta da marca</a>.</p>`) : ''}
+        <div class="field" style="margin-top:10px;margin-bottom:0"><span>Briefing desta campanha (PDF)</span><div id="rPdf"></div>
+          <small class="muted">Use quando este vídeo tem um briefing próprio. Ele vale só para este roteiro.</small></div>
       </div>
       <div class="section-title"><h2>O <em>roteiro</em></h2></div>
       <div id="rAi"></div>
       <div class="row" style="margin-top:18px"><button class="btn" id="toVid">✂️ Mandar para edição de vídeo</button><span class="spacer"></span><button class="btn danger" id="delR">Excluir</button></div>`;
-    bindFields($view, r, (k) => { save('roteiros'); if (k === 'titulo') $title.textContent = r.titulo; if (k === 'marcaId') render(); });
+    bindFields($view, r, (k) => { save('roteiros'); if (k === 'titulo') $title.textContent = r.titulo; if (k === 'marcaId') { if (r.marcaId && find('marcas', r.marcaId)?.briefing?.versoes?.length) r.usarBriefing = true; render(); } });
+    pdfField($view.querySelector('#rPdf'), r, 'briefingPdf', { onChange: () => save('roteiros'), titulo: 'Briefing em PDF' });
     aiPanel($view.querySelector('#rAi'), {
       obj: r, title: 'Ganchos + roteiro', emptyLabel: 'Gerar roteiro', onSave: () => save('roteiros'),
-      canGenerate: () => (r.ideia?.trim() || m || r.extra?.trim() ? true : 'Escreva a ideia ou escolha uma marca'),
+      canGenerate: () => (r.ideia?.trim() || find('marcas', r.marcaId) || r.extra?.trim() || r.briefingPdf ? true : 'Escreva a ideia, escolha uma marca ou anexe o briefing'),
       build: ({ ajuste, base, anteriores }) => {
         const mm = find('marcas', r.marcaId);
         const bv = mm?.briefing?.versoes;
-        const briefing = r.usarBriefing && bv?.length ? bv[mm.briefing.atual ?? bv.length - 1].texto : mm?.briefing?.texto || '';
-        return AI.buildRoteiro({ marca: mm?.nome, briefing, ideia: r.ideia, formato: r.formato, duracao: r.duracao, extra: r.extra, anteriores, ajuste, base });
+        const usarMarca = r.usarBriefing && mm;
+        const briefing = usarMarca ? (bv?.length ? bv[mm.briefing.atual ?? bv.length - 1].texto : mm.briefing?.texto || '') : '';
+        const pdfs = [r.briefingPdf, usarMarca && !bv?.length ? mm.briefing?.pdf : null];
+        return AI.buildRoteiro({ marca: mm?.nome, briefing, ideia: r.ideia, formato: r.formato, duracao: r.duracao, extra: r.extra, anteriores, ajuste, base, pdfs });
       },
     });
     $view.querySelector('#toVid').onclick = () => novoVideo({ marcaId: r.marcaId, roteiroId: r.id, titulo: r.titulo });
-    $view.querySelector('#delR').onclick = async () => { if (await confirmBox('Excluir este roteiro?')) { remove('roteiros', r.id); history.back(); } };
+    $view.querySelector('#delR').onclick = async () => { if (await confirmBox('Excluir este roteiro?')) { deletePdf(r.briefingPdf?.path); remove('roteiros', r.id); history.back(); } };
   };
   render();
 }
